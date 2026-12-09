@@ -20,9 +20,11 @@ import { saveTurn, savedTurn } from '../view/turns';
 import type { LiveEvent } from '../net/api';
 import { DEFAULT_SHARE, PRIVATE_ROOM_MSG, RoomInfo, ShareSettings, WATCH_KEY_RE } from '../shared/protocol';
 import type { Op } from '../core/model';
-import { cleanPrefs } from '../shared/prefs';
+import { cleanLastBrushes, cleanPrefs } from '../shared/prefs';
 
 export const PREFS_KEY = 'doodlehive.prefs';
+/** This device's copy of the last brushes, written at once so closing the app straight after picking one can't lose it. */
+export const BRUSHES_KEY = 'doodlehive.brushes';
 
 const blankDoc = () => DrawDoc.create({ width: 2048, height: 2048, infinite: true, background: '#ffffff' });
 const THUMB_DELAY_MS = 15_000;
@@ -66,11 +68,19 @@ export class Session {
     return room && key ? this.inviteLinkFor(room.id, `&watch=${key}`) : '';
   }
 
+  /** The newer of the brushes saved with the account and the ones remembered on this device. */
+  private restoreBrushes() {
+    let local = null;
+    try { local = cleanLastBrushes(JSON.parse(localStorage.getItem(BRUSHES_KEY) ?? 'null')); } catch { /* storage blocked */ }
+    this.ed.restoreBrushes(this.ed.prefs.lastBrushes, local);
+  }
+
   async start() {
     this.server = await api.config();
     if (!this.server || new URLSearchParams(location.search).has('offline')) {
       this.offline = true;
       try { this.ed.prefs = cleanPrefs(JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}')); } catch { /* fresh device */ }
+      this.restoreBrushes();
       this.app.refreshAccount();
       this.booted();
       newCanvasDialog((doc) => this.ed.setDoc(doc), false);
@@ -82,6 +92,7 @@ export class Session {
       return;
     }
     this.ed.prefs = this.ed.me.prefs;
+    this.restoreBrushes();
     this.app.refreshAccount();
     this.listen();
     addEventListener('pagehide', () => { this.rememberTurn(); this.local?.close(); });

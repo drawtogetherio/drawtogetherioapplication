@@ -406,6 +406,7 @@ node tests/spectate.mjs                       # watch links: chat only, no edits
 node tests/smudge.mjs                         # smudge: drags paint, undo, selection clip, room sync
 DB_PATH=... node tests/notices.mjs            # bell: friend requests, invites, premium warning, clear
 DB_PATH=... node tests/prefs.mjs              # preferences: groups, themes, pressure graph, key binds, sync, gradients
+node tests/lastbrush.mjs                      # the last brush and its settings come back on reload: account, this device, iPad
 DB_PATH=... node tests/admin.mjs              # admin: gating, stats, premium/badges, bans, IP bans, log, delete, site settings
 DB_PATH=... node tests/room.mjs               # start the server with SNAPSHOT_EVERY=5 so the snapshot check passes
 DB_PATH=... node tests/local.mjs              # device canvases, live-only rooms, host leaves, premium on/off (server needs EPHEMERAL_GRACE_MS=1500)

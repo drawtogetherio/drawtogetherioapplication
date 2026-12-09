@@ -26,6 +26,11 @@ export interface CustomBrush { id: string; name: string; cat: string; params: Br
 export const BUILTIN_CATEGORIES = ['General', 'Pencil', 'Pen', 'Eraser'];
 export const MAX_CUSTOM_BRUSHES = 80, MAX_CATEGORIES = 12;
 
+export type BrushSlot = 'brush' | 'eraser' | 'smudge';
+export const BRUSH_SLOTS: BrushSlot[] = ['brush', 'eraser', 'smudge'];
+/** The brush last picked for each brush tool, with its size, opacity and other settings; `at` says which copy is newest. */
+export interface LastBrushes { at: number; slots: Partial<Record<BrushSlot, { id: string; params: BrushParams }>> }
+
 export type PanelId = 'tools' | 'brush' | 'color' | 'swatches' | 'layers';
 export type Dock = 'left' | 'right' | 'top' | 'bottom' | 'float';
 export interface PanelState { dock: Dock; x: number; y: number; w: number; h: number; show: boolean; order: number }
@@ -70,6 +75,8 @@ export interface Prefs {
   customBrushes: CustomBrush[];
   /** Categories the person added to the brush library. */
   brushCategories: string[];
+  /** Brought back on the next load instead of the default brushes. */
+  lastBrushes: LastBrushes | null;
   layout: 'classic' | 'studio';
   /** Where each studio panel sits. */
   panels: Record<PanelId, PanelState>;
@@ -80,7 +87,7 @@ export const REMOTE_EVERY: number[] = [0, 2, 5, 10];
 
 export const DEFAULT_PREFS: Prefs = {
   keys: {}, mode: 'dark', hoverPreview: true, showBubbles: true, chime: true, showLive: true, remoteEvery: 0, pressureGamma: 1, pressureMode: 'simple', pressureCurve: DEFAULT_CURVE,
-  fingerDraws: true, stabilizerOn: false, stabilizer: 0.4, pressureSize: true, pressureOpacity: false, supportBanner: true, favoriteBrushes: [], customBrushes: [], brushCategories: [], layout: 'classic', panels: DEFAULT_PANELS,
+  fingerDraws: true, stabilizerOn: false, stabilizer: 0.4, pressureSize: true, pressureOpacity: false, supportBanner: true, favoriteBrushes: [], customBrushes: [], brushCategories: [], lastBrushes: null, layout: 'classic', panels: DEFAULT_PANELS,
 };
 
 const isKey = (v: unknown) => typeof v === 'string' && (v === '' || (v.length === 1 && v.trim() === v));
@@ -100,6 +107,18 @@ function cleanPanels(raw: unknown): Record<PanelId, PanelState> {
     };
   }
   return out;
+}
+
+export function cleanLastBrushes(raw: unknown): LastBrushes | null {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const at = r.at, rs = (r.slots && typeof r.slots === 'object' ? r.slots : {}) as Record<string, Record<string, unknown> | undefined>;
+  if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return null;
+  const slots: LastBrushes['slots'] = {};
+  for (const k of BRUSH_SLOTS) {
+    const b = rs[k], params = b && cleanBrush(b.params);
+    if (params && isBrushId(b.id)) slots[k] = { id: b.id, params };
+  }
+  return Object.keys(slots).length ? { at: Math.round(at), slots } : null;
 }
 
 export function cleanPrefs(raw: unknown): Prefs {
@@ -143,6 +162,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     favoriteBrushes: list(r.favoriteBrushes).filter(isBrushId).slice(0, 40),
     customBrushes: brushes,
     brushCategories: cats,
+    lastBrushes: cleanLastBrushes(r.lastBrushes),
     layout: r.layout === 'studio' ? 'studio' : 'classic',
     panels: cleanPanels(r.panels),
   };

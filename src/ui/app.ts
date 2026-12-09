@@ -28,7 +28,7 @@ import { preferencesDialog } from './prefsDialog';
 import { editLogDialog } from './editLog';
 import { KeyAction, actionFor, keyOf, applyPressure } from '../shared/prefs';
 import { Studio } from './panels';
-import { PREFS_KEY } from './session';
+import { BRUSHES_KEY, PREFS_KEY } from './session';
 import { Home } from './home';
 import { InvitePanel } from './invitePanel';
 import { shareDialog } from './share';
@@ -277,6 +277,13 @@ export class App {
     ed.view.resize();
   }
 
+  /** Keeps the picked brushes and their settings for the next load: on this device at once, and with the account. */
+  rememberBrushes() {
+    const last = this.ed.prefs.lastBrushes = this.ed.brushSnapshot();
+    try { localStorage.setItem(BRUSHES_KEY, JSON.stringify(last)); } catch { /* storage blocked */ }
+    this.savePrefs();
+  }
+
   /** Saved with the account, or on this device when drawing without one. */
   savePrefs() {
     clearTimeout(this.prefsTimer);
@@ -465,6 +472,7 @@ export class App {
       this.renderOptions();
     } else if (w === 'brush') {
       this.syncSliders();
+      this.rememberBrushes();
     } else if (w === 'prefs') {
       this.savePrefs();
     } else if (w.startsWith('toast:')) {
@@ -590,12 +598,14 @@ export class App {
       });
       pick.append(brushPreview(params, 64, 24), h('span', {}, name), h('span.caret', { html: icon('chevronDown', 14) }));
       o.append(pick);
+      // Changes to the brush itself are remembered for the next load.
+      const keep = <T,>(set: (v: T) => void) => (v: T) => { set(v); this.rememberBrushes(); };
       // The simple layout keeps the bar short; the studio brush panel has room for everything.
       if (this.studioOn) o.append(
-        range(smudge ? 'Strength' : 'Flow', params.flow, 0.02, 1, (v) => { params.flow = v; }),
-        range('Hardness', params.hardness, 0, 1, (v) => { params.hardness = v; }),
-        range('Grain', params.grain ?? 0, 0, 1, (v) => { params.grain = v; }),
-        range('Smoothing', params.smoothing, 0, 1, (v) => { params.smoothing = v; }),
+        range(smudge ? 'Strength' : 'Flow', params.flow, 0.02, 1, keep((v) => { params.flow = v; })),
+        range('Hardness', params.hardness, 0, 1, keep((v) => { params.hardness = v; })),
+        range('Grain', params.grain ?? 0, 0, 1, keep((v) => { params.grain = v; })),
+        range('Smoothing', params.smoothing, 0, 1, keep((v) => { params.smoothing = v; })),
       );
       const pf = ed.prefs, pref = () => ed.emit('prefs');
       if (!smudge) {
@@ -604,12 +614,12 @@ export class App {
       }
       o.append(label('Pressure:'));
       if (smudge) o.append(
-        toggle('Size', params.pressureSize > 0, (v) => { params.pressureSize = v ? 0.5 : 0; }),
-        toggle('Strength', params.pressureFlow > 0, (v) => { params.pressureFlow = v ? 0.5 : 0; }),
+        toggle('Size', params.pressureSize > 0, keep((v) => { params.pressureSize = v ? 0.5 : 0; })),
+        toggle('Strength', params.pressureFlow > 0, keep((v) => { params.pressureFlow = v ? 0.5 : 0; })),
       );
       else o.append(
-        toggle('Size', params.pressureSize > 0, (v) => { pf.pressureSize = v; applyPressure(pf, st.brush); applyPressure(pf, st.eraser); pref(); }),
-        toggle('Opacity', params.pressureFlow > 0, (v) => { pf.pressureOpacity = v; applyPressure(pf, st.brush); applyPressure(pf, st.eraser); pref(); }),
+        toggle('Size', params.pressureSize > 0, (v) => { pf.pressureSize = v; applyPressure(pf, st.brush); applyPressure(pf, st.eraser); this.rememberBrushes(); }),
+        toggle('Opacity', params.pressureFlow > 0, (v) => { pf.pressureOpacity = v; applyPressure(pf, st.brush); applyPressure(pf, st.eraser); this.rememberBrushes(); }),
       );
     } else if (ed.toolId === 'fill' || (ed.toolId === 'select' && st.selectMode === 'wand')) {
       o.append(this.modeButton((ed.toolId === 'fill' ? FILL_MODES.find((m) => m[0] === st.fillMode) : SELECT_MODES.find((m) => m[0] === st.selectMode))!));
@@ -775,7 +785,7 @@ export class App {
       if (action === 'sizeUp' || action === 'sizeDown') {
         const p = ed.sizeParams;
         p.size = Math.max(1, Math.min(500, p.size * (action === 'sizeUp' ? 1.15 : 1 / 1.15)));
-        this.syncSliders(); ed.view.requestRender(); return;
+        ed.emit('brush'); ed.view.requestRender(); return;
       }
       if (action === 'flipH') ed.view.viewport.flip(true);
       else if (action === 'flipV') ed.view.viewport.flip(false);
