@@ -10,7 +10,7 @@ import { userFolderId } from './shared/protocol';
 import type { ApplyOptions } from './core/document';
 import type { HistoryEntry } from './core/history';
 import type { TiledSurface } from './core/tiles';
-import { Prefs, cleanPrefs } from './shared/prefs';
+import { BRUSH_SLOTS, LastBrushes, Prefs, cleanPrefs } from './shared/prefs';
 
 export type ToolId = 'brush' | 'eraser' | 'smudge' | 'fill' | 'select' | 'shape' | 'eyedropper';
 export type FillMode = 'bucket' | 'lasso';
@@ -115,6 +115,31 @@ export class Editor {
 
   /** One of your brushes or a library one; unknown ids fall back to the first library brush. */
   preset(id: string): BrushPreset { return this.prefs.customBrushes.find((b) => b.id === id) ?? brushById(id); }
+
+  /** The brushes picked now, with their settings, as remembered for the next load. */
+  brushSnapshot(): LastBrushes {
+    const s = this.settings;
+    return { at: Date.now(), slots: {
+      brush: { id: s.brushPreset, params: { ...s.brush } },
+      eraser: { id: s.eraserPreset, params: { ...s.eraser } },
+      smudge: { id: s.smudgePreset, params: { ...s.smudge } },
+    } };
+  }
+
+  /** Puts back the brushes from the newest copy given; a brush that no longer exists keeps the default. */
+  restoreBrushes(...copies: (LastBrushes | null | undefined)[]) {
+    const last = copies.reduce<LastBrushes | null>((a, b) => (b && (!a || b.at > a.at) ? b : a), null);
+    if (!last) return;
+    const s = this.settings;
+    for (const k of BRUSH_SLOTS) {
+      const b = last.slots[k];
+      if (!b || this.preset(b.id).id !== b.id) continue;
+      if (k === 'brush') { s.brushPreset = b.id; s.brush = { ...b.params }; }
+      else if (k === 'eraser') { s.eraserPreset = b.id; s.eraser = { ...b.params }; }
+      else { s.smudgePreset = b.id; s.smudge = { ...b.params }; }
+    }
+    this.emit('tool'); // redraws the brush button and sliders; not 'brush', which would save them straight back
+  }
 
   setTool(id: ToolId) {
     if (id === this.toolId) return;
